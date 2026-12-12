@@ -1,7 +1,10 @@
+-- Earthcheck: consultas, funciones, procedimientos almacenados y triggers (SQL Server)
+-- Ejecutar después de 01_create_and_load.sql
+
 USE Earthcheck;
 GO
 
--- Lopez Diaz, Gael Dario | Consulta 1. Perfil de riesgo de cada vivienda (consulta multitabla)
+-- Consulta 1. Perfil de riesgo de cada vivienda (consulta multitabla)
 SELECT v.id_vivienda, v.direccion, ug.distrito,
        ts.nombre AS tipo_suelo, te.nombre AS tipo_estructura,
        e.puntaje_riesgo, e.nivel_riesgo
@@ -15,10 +18,10 @@ JOIN Evaluacion_Riesgo e ON e.id_vivienda = v.id_vivienda
 ORDER BY e.puntaje_riesgo DESC;
 GO
 
--- Lopez Diaz, Gael Dario | Consulta 2. Defectos registrados por tipo (GROUP BY y HAVING)
+-- Consulta 2. Defectos registrados por tipo (GROUP BY y HAVING)
 SELECT td.nombre AS tipo_defecto,
        COUNT(d.id_defecto) AS total_defectos,
-       SUM(CASE WHEN d.severidad = 'Alta' THEN 1 ELSE 0 END) AS defectos_alta
+       SUM(CASE WHEN d.severidad = 'Grave' THEN 1 ELSE 0 END) AS defectos_graves
 FROM Tipo_Defecto td
 LEFT JOIN Defecto d ON d.id_tipo_defecto = td.id_tipo_defecto
 GROUP BY td.nombre
@@ -26,27 +29,32 @@ HAVING COUNT(d.id_defecto) >= 1
 ORDER BY total_defectos DESC;
 GO
 
--- Lopez Diaz, Gael Dario | Consulta 3. Función fn_ClasificarRiesgo (función escalar con IF-ELSE)
-CREATE FUNCTION dbo.fn_ClasificarRiesgo (@puntaje DECIMAL(18,0))
+-- Consulta 3. Función fn_ClasificarRiesgo (función escalar con IF-ELSE)
+CREATE FUNCTION dbo.fn_ClasificarRiesgo (@puntaje DECIMAL(5,2))
 RETURNS VARCHAR(30)
 AS
 BEGIN
+    -- Escala de la aplicación: Bajo (0-29), Moderado (30-49), Alto (50-79), Muy alto (80-100)
     DECLARE @nivel VARCHAR(30);
-    IF @puntaje >= 70
+    IF @puntaje >= 80
+        SET @nivel = 'Muy alto';
+    ELSE IF @puntaje >= 50
         SET @nivel = 'Alto';
-    ELSE IF @puntaje >= 40
-        SET @nivel = 'Medio';
+    ELSE IF @puntaje >= 30
+        SET @nivel = 'Moderado';
     ELSE
         SET @nivel = 'Bajo';
     RETURN @nivel;
 END;
 GO
 SELECT id_evaluacion, puntaje_riesgo, nivel_riesgo AS nivel_registrado,
-       dbo.fn_ClasificarRiesgo(puntaje_riesgo) AS nivel_calculado
+       dbo.fn_ClasificarRiesgo(puntaje_riesgo) AS nivel_calculado,
+       CASE WHEN nivel_riesgo = dbo.fn_ClasificarRiesgo(puntaje_riesgo)
+            THEN 'Coherente' ELSE 'Revisar' END AS verificacion
 FROM Evaluacion_Riesgo;
 GO
 
--- Quispe Flores, Mihael Rosmel | Consulta 4. Viviendas con riesgo mayor al promedio (subconsulta)
+-- Consulta 4. Viviendas con riesgo mayor al promedio (subconsulta)
 SELECT v.id_vivienda, v.direccion, e.puntaje_riesgo, e.nivel_riesgo
 FROM Vivienda v
 JOIN Evaluacion_Riesgo e ON e.id_vivienda = v.id_vivienda
@@ -55,7 +63,7 @@ WHERE e.puntaje_riesgo > (SELECT AVG(puntaje_riesgo)
 ORDER BY e.puntaje_riesgo DESC;
 GO
 
--- Quispe Flores, Mihael Rosmel | Consulta 5. Procedimiento sp_ReporteRiesgoVivienda (IF, subconsultas y manejo de errores)
+-- Consulta 5. Procedimiento sp_ReporteRiesgoVivienda (IF, subconsultas y manejo de errores)
 CREATE PROCEDURE sp_ReporteRiesgoVivienda
     @id_vivienda INT
 AS
@@ -85,7 +93,7 @@ EXEC sp_ReporteRiesgoVivienda @id_vivienda = 1;   -- vivienda existente
 EXEC sp_ReporteRiesgoVivienda @id_vivienda = 99;  -- vivienda inexistente
 GO
 
--- Quispe Flores, Mihael Rosmel | Consulta 6. Procedimiento sp_ReporteRecomendaciones (cursor e IF-ELSE)
+-- Consulta 6. Procedimiento sp_ReporteRecomendaciones (cursor e IF-ELSE)
 CREATE PROCEDURE sp_ReporteRecomendaciones
 AS
 BEGIN
@@ -105,9 +113,9 @@ BEGIN
     FETCH NEXT FROM cur_rec INTO @id_eval, @titulo, @prioridad, @estado;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        IF @estado = 'Completada'
+        IF @estado = 'Aplicado'
             PRINT 'Evaluación ' + CAST(@id_eval AS VARCHAR(10)) + ': "'
-                  + @titulo + '" ya fue completada.';
+                  + @titulo + '" ya fue aplicada.';
         ELSE IF @prioridad = 'Alta'
         BEGIN
             PRINT 'Evaluación ' + CAST(@id_eval AS VARCHAR(10)) + ': "'
@@ -131,12 +139,12 @@ GO
 EXEC sp_ReporteRecomendaciones;
 GO
 
--- Valdivia Barrantes, Maria Luisa | Consulta 7. Trigger histórico tr_HistorialEvaluacion
+-- Consulta 7. Trigger histórico tr_HistorialEvaluacion
 CREATE TABLE Historial_Evaluacion (
     id_historial     INT IDENTITY(1,1) PRIMARY KEY,
     id_evaluacion    INT NOT NULL,
-    puntaje_anterior DECIMAL(18,0) NOT NULL,
-    puntaje_nuevo    DECIMAL(18,0) NOT NULL,
+    puntaje_anterior DECIMAL(5,2) NOT NULL,
+    puntaje_nuevo    DECIMAL(5,2) NOT NULL,
     nivel_anterior   VARCHAR(30) NOT NULL,
     nivel_nuevo      VARCHAR(30) NOT NULL,
     fecha_cambio     DATETIME NOT NULL DEFAULT GETDATE(),
@@ -160,31 +168,36 @@ BEGIN
 END;
 GO
 UPDATE Evaluacion_Riesgo
-SET puntaje_riesgo = 72, nivel_riesgo = 'Alto'
+SET puntaje_riesgo = 72, nivel_riesgo = dbo.fn_ClasificarRiesgo(72)
 WHERE id_evaluacion = 2;
 
 SELECT * FROM Historial_Evaluacion;
 GO
 
--- Valdivia Barrantes, Maria Luisa | Consulta 8. Trigger de control tr_ControlSeveridadDefecto
-CREATE TRIGGER tr_ControlSeveridadDefecto
+-- Consulta 8. Trigger de control tr_ControlFechaDefecto
+-- Regla entre tablas que un CHECK no puede validar: un defecto no puede tener
+-- fecha de reporte anterior a la fecha en que se registró la vivienda.
+-- (Los valores válidos de severidad ya los controla la restricción CHECK de la tabla.)
+CREATE TRIGGER tr_ControlFechaDefecto
 ON Defecto
 AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF EXISTS (SELECT 1 FROM inserted
-               WHERE severidad NOT IN ('Alta', 'Media', 'Baja'))
+    IF EXISTS (SELECT 1
+               FROM inserted i
+               JOIN Vivienda v ON v.id_vivienda = i.id_vivienda
+               WHERE i.fecha_reporte < v.fecha_registro)
     BEGIN
         ROLLBACK TRANSACTION;
-        RAISERROR('Severidad no válida. Use Alta, Media o Baja.', 16, 1);
+        RAISERROR('La fecha del defecto no puede ser anterior al registro de la vivienda.', 16, 1);
     END
 END;
 GO
 BEGIN TRY
     INSERT INTO Defecto (id_defecto, descripcion, severidad, ubicacion_defecto,
                          fecha_reporte, id_vivienda, id_tipo_defecto)
-    VALUES (4, 'Prueba de control', 'Crítica', 'Cocina', '2026-11-30', 1, 1);
+    VALUES (4, 'Prueba de control', 'Leve', 'Cocina', '2025-12-01', 1, 1);
 END TRY
 BEGIN CATCH
     SELECT ERROR_MESSAGE() AS mensaje_error;
@@ -193,7 +206,7 @@ END CATCH;
 SELECT * FROM Defecto;   -- el defecto 4 no se registró
 GO
 
--- Valdivia Barrantes, Maria Luisa | Consulta 9. Función fn_PlanPrevencionVivienda (función con valores de tabla)
+-- Consulta 9. Función fn_PlanPrevencionVivienda (función con valores de tabla)
 CREATE FUNCTION dbo.fn_PlanPrevencionVivienda (@id_vivienda INT)
 RETURNS TABLE
 AS

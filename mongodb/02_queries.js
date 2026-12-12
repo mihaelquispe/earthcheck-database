@@ -1,13 +1,13 @@
-use Eartcheck
+use Earthcheck
 
-// Lopez Diaz, Gael Dario | Consulta 1. Evaluaciones con puntaje de riesgo alto
+// Consulta 1. Evaluaciones con puntaje de riesgo alto
 db.Evaluacion_Riesgo.find(
   { puntaje_riesgo: { $gte: 50 } },
   { _id: 0, id_evaluacion: 1, id_vivienda: 1,
     puntaje_riesgo: 1, nivel_riesgo: 1, fecha_evaluacion: 1 }
 ).sort({ puntaje_riesgo: -1 })
 
-// Lopez Diaz, Gael Dario | Consulta 2. Defectos agrupados por severidad
+// Consulta 2. Defectos agrupados por severidad
 db.Defecto.aggregate([
   { $group: { _id: "$severidad",
               total: { $sum: 1 },
@@ -15,7 +15,7 @@ db.Defecto.aggregate([
   { $sort: { total: -1 } }
 ])
 
-// Quispe Flores, Mihael Rosmel | Consulta 3. Viviendas con su evaluación de riesgo ($lookup)
+// Consulta 3. Viviendas con su evaluación de riesgo ($lookup)
 db.Vivienda.aggregate([
   { $lookup: { from: "Evaluacion_Riesgo",
                localField: "id_vivienda",
@@ -27,7 +27,7 @@ db.Vivienda.aggregate([
                 nivel: "$evaluacion.nivel_riesgo" } }
 ])
 
-// Quispe Flores, Mihael Rosmel | Consulta 4. Recomendaciones pendientes con su título
+// Consulta 4. Recomendaciones pendientes con su título
 db.Evaluacion_Recomendacion.aggregate([
   { $match: { estado: "Pendiente" } },
   { $lookup: { from: "Catalogo_Recomendacion",
@@ -40,14 +40,14 @@ db.Evaluacion_Recomendacion.aggregate([
                 prioridad: "$recomendacion.prioridad" } }
 ])
 
-// Valdivia Barrantes, Maria Luisa | Consulta 5. Viviendas con más de 20 años de antigüedad
+// Consulta 5. Viviendas con más de 20 años de antigüedad
 db.Caracteristica_Vivienda.find(
   { antiguedad_anios: { $gt: 20 } },
   { _id: 0, id_vivienda: 1, material_construccion: 1,
     antiguedad_anios: 1, numero_pisos: 1 }
 ).sort({ antiguedad_anios: -1 })
 
-// Valdivia Barrantes, Maria Luisa | Consulta 6. Plan de emergencia por evaluación
+// Consulta 6. Plan de emergencia por evaluación
 db.Evaluacion_Riesgo.aggregate([
   { $lookup: { from: "Medida_Prevencion", localField: "id_evaluacion",
                foreignField: "id_evaluacion", as: "medidas" } },

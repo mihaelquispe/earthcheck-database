@@ -4,19 +4,26 @@ Database design and implementation for **Earthcheck**, the product of the startu
 
 The same domain was implemented twice to compare both approaches:
 
-- **Relational:** SQL Server, 17 tables normalized to third normal form (3NF), with primary keys, foreign keys, a unique constraint, test data, queries, stored procedures, functions, and triggers.
+- **Relational:** SQL Server, 17 tables normalized to third normal form (3NF), with primary keys, foreign keys, `CHECK` and `UNIQUE` constraints, test data, queries, stored procedures, functions, and triggers.
 - **NoSQL:** MongoDB Atlas, 17 collections with server-side `$jsonSchema` validation, indexes, test data, and aggregation queries (`$lookup`, `$group`, `$unwind`, `$project`).
 
-Team project (3 members) for the *Database Design* course (1ASI0400) at Universidad Peruana de Ciencias Aplicadas (UPC), 2026.
+Based on a project for the *Database Design* course (1ASI0400) at Universidad Peruana de Ciencias Aplicadas (UPC), 2026.
 
 ![Physical entity-relationship diagram](docs/diagrams/er-physical.png)
 
-## My contributions
+## What this version includes
 
-- Implemented the **physical model in SQL Server**: tables, primary and foreign keys, constraints, and test data load.
-- Ran and documented the **verification queries** for each of the 17 tables ([results](docs/sql-results)).
-- SQL Server: query of homes with above-average risk (subquery), stored procedure `sp_ReporteRiesgoVivienda` (IF, subqueries, and `TRY...CATCH` error handling), and stored procedure `sp_ReporteRecomendaciones` (cursor and IF-ELSE).
-- MongoDB: aggregation joining each home with its risk assessment (`$lookup`, `$unwind`, `$project`) and pending recommendations with their catalog title and priority.
+This project started as a course assignment at UPC. This repository is my reworked version, where I reviewed the whole design and fixed the inconsistencies between the relational and the NoSQL models:
+
+- **One source of truth for the business rules.** Both databases now accept exactly the same values (risk levels, severities, statuses, priorities, evacuation stages), enforced with `CHECK` constraints in SQL Server and `$jsonSchema` validators in MongoDB.
+- **Identical test data in both databases**, with every reference resolving to an existing record (no orphan IDs).
+- **Correct data types:** coordinates stored as `DECIMAL(9,6)` (they were being rounded to whole degrees) and scores as `DECIMAL(5,2)` with a 0–100 range.
+- **Uniqueness rules aligned:** one location per home, one characteristics record per home, and unique user e-mails in both models.
+- **Self-contained scripts:** the SQL script creates the database, tables, keys, constraints and data in one run; the MongoDB script creates validated collections, loads data and builds indexes.
+- **Consistent risk scale** used by the classification function and the data: Low (0–29), Moderate (30–49), High (50–79), Very high (80–100).
+- **A trigger for a rule a `CHECK` cannot express:** a defect cannot be reported before the home was registered.
+
+The scripts were validated by loading the schema and data into a test engine: every constraint, foreign key and unique rule accepts the test data and rejects invalid rows.
 
 ## Data model
 
@@ -33,7 +40,7 @@ Team project (3 members) for the *Database Design* course (1ASI0400) at Universi
 
 ```
 sql/
-  01_create_and_load.sql              Tables, test data, keys and constraints (SQL Server)
+  01_create_and_load.sql              Database, tables, keys, constraints and test data (SQL Server)
   02_queries_procedures_triggers.sql  9 queries: joins, GROUP BY/HAVING, subqueries,
                                       stored procedures, functions and triggers
 mongodb/
@@ -41,19 +48,18 @@ mongodb/
   02_queries.js                       6 queries with find() and the aggregation framework
 docs/
   diagrams/                           Logical ER, physical ER and MongoDB document model
-  sql-results/                        Verification query results for each table
 ```
 
 ## How to run
 
 **SQL Server** (SQL Server Management Studio or Azure Data Studio):
 
-1. Create the database: `CREATE DATABASE Earthcheck;`
-2. Run `sql/01_create_and_load.sql`, then `sql/02_queries_procedures_triggers.sql`.
+1. Run `sql/01_create_and_load.sql` (it creates the `Earthcheck` database if it does not exist).
+2. Run `sql/02_queries_procedures_triggers.sql`.
 
 **MongoDB** (`mongosh` connected to a local server or MongoDB Atlas):
 
-1. Run `mongodb/01_create_and_load.js` (it switches to the database with `use`).
+1. Run `mongodb/01_create_and_load.js` (it creates the `Earthcheck` database with `use`).
 2. Run `mongodb/02_queries.js`.
 
 ## Diagrams
@@ -61,7 +67,3 @@ docs/
 | Logical ER | MongoDB document model |
 |---|---|
 | ![Logical ER diagram](docs/diagrams/er-logical.png) | ![MongoDB document model](docs/diagrams/mongodb-document-model.png) |
-
-## Team
-
-Gael Darío López Díaz · Mihael Rosmel Quispe Flores · María Luisa Valdivia Barrantes
